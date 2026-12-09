@@ -5,7 +5,20 @@ description: Open and drive pages inside the user's VS Code or Cursor from the t
 
 # VS Code Bridge
 
-Run `vsc` (in this folder) with no arguments to list all commands.
+`vsc` is in this folder.
+
+```sh
+vsc browser [--control] <url> [left|beside]  # open in Simple Browser; --control lets the commands below drive it
+vsc click '<css|text=Words>'                 # text= matches visible text or an input's label/placeholder
+vsc type '<css|text=Label>' '<text>'         # fill an input
+vsc text ['<css>'] [--all]                   # visible text, first 3000 characters unless --all
+vsc eval '<js>'                              # run JS in the page, print the result
+vsc wait '<css|text=Words>' [seconds]        # wait for an element (default 10)
+vsc phone [width|off]                        # phone-width frame (default 390)
+vsc shot [width] [height]                    # PNG of the page; prints the path, read it to see it
+vsc progress <log> [title]                   # status bar progress that follows a log
+vsc tail <log> [title]                       # terminal that follows a log
+```
 
 - UI work: start the dev server in the background, then `vsc browser --control http://localhost:5173 left`. Without `--control` you can only show the page. The controlled page runs at port + 10000, with its own sign-in.
 - Commands go to the last controlled page (in phone view, to the framed page). Chain them with `&&`: each exits 0 or 1.
