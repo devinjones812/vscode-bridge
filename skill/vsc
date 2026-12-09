@@ -112,11 +112,11 @@ case "$1" in
   *) usage ;;
 esac
 
-# A link, or the first page Simple Browser loads in a window, brings the editor to the front; put the user's app back.
+# A link brings the editor to the front; put the user's app back.
 front() { lsappinfo info -only bundleid "$(lsappinfo front)" 2>/dev/null | sed 's/.*="//; s/"$//'; }
 prev=
 [ "$(uname)" = Darwin ] && prev=$(front)
-# The editor comes forward after it answers, sometimes twice, so watch for 2 s in the background.
+# It comes forward after it answers, sometimes twice, so watch for 3 s in the background.
 restore() {
   [ -n "$prev" ] || return 0
   ( i=0; while [ $i -lt 20 ]; do
@@ -155,7 +155,7 @@ sys.exit(3)
 PY
 r=$?
 set -e
-[ $r = 3 ] || { [ "$1" = browser ] && restore; exit $r; }
+[ $r = 3 ] || exit $r
 
 tmp=${TMPDIR:-/tmp}
 ack=$(mktemp "${tmp%/}/vscode-bridge-ack-XXXXXX")
