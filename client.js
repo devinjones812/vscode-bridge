@@ -46,6 +46,9 @@
 
   const describe = (el) => `<${el.tagName.toLowerCase()}> ${(el.innerText || el.value || el.placeholder || '').trim().slice(0, 60)}`;
 
+  // Remembers phone view for this tab, so a reload keeps the frame.
+  const PHONE_KEY = '__vscodeBridgePhone';
+
   const bridge = (window.__vscodeBridge = {
     find,
     click(sel) {
@@ -74,10 +77,12 @@
       while (top.parent !== top) { try { top.parent.document; top = top.parent; } catch { break; } }
       const frame = top.document.querySelector('iframe[data-vscode-bridge-phone]');
       if (width === 'off') {
+        top.sessionStorage.removeItem(PHONE_KEY);
         if (!frame) return 'not in phone view';
         top.location.replace(frame.contentWindow.location.href);
         return 'phone view off';
       }
+      top.sessionStorage.setItem(PHONE_KEY, width);
       if (frame) { frame.style.width = `${width}px`; return `phone view ${width}px`; }
       // The outer page keeps its script after document.write; it stops taking commands so they go to the frame.
       if (top.__vscodeBridge) top.__vscodeBridge.detach();
@@ -137,4 +142,8 @@
   };
   bridge.detach = () => { detached = true; es.close(); };
   connect();
+
+  // A reload (Cmd+R in Simple Browser) loads the top page bare; put the phone frame back.
+  const phoneWidth = window.top === window && sessionStorage.getItem(PHONE_KEY);
+  if (phoneWidth) addEventListener('load', () => bridge.phone(phoneWidth), { once: true });
 })();
