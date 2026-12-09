@@ -1,11 +1,12 @@
 #!/bin/sh
 # vsc browser <url> [left|beside]   open a page in Simple Browser (waits up to 30 s for the server)
-# vsc progress <logfile> [title]    progress notification; ends when the log's last line is DONE or FAILED ...
+# vsc progress <logfile> [title]    status bar progress (bottom left); ends when the log's last line is DONE or FAILED ...
 # vsc tail <logfile> [title]        terminal that follows the log
 # Log files must be *.log or sit in a temp folder. Set VSC_SCHEME=vscode|cursor|vscode-insiders to force an editor.
+# Prints the editor's answer. Exit 0 = done, 1 = refused or failed, 2 = no answer (extension missing or prompt waiting).
 set -eu
 ID=devinjones812.vscode-bridge
-usage() { sed -n '2,6p' "$0" | sed 's/^# //'; exit 1; }
+usage() { sed -n '2,7p' "$0" | sed 's/^# //'; exit 1; }
 [ $# -ge 2 ] || usage
 
 scheme=${VSC_SCHEME:-}
@@ -35,8 +36,23 @@ case "$1" in
   *) usage ;;
 esac
 
-link="$scheme://$ID/$1?$q"
+tmp=${TMPDIR:-/tmp}
+ack=$(mktemp "${tmp%/}/vscode-bridge-ack-XXXXXX")
+trap 'rm -f "$ack"' EXIT
+link="$scheme://$ID/$1?$q&ack=$(enc "$ack")"
 if command -v open >/dev/null 2>&1 && [ "$(uname)" = Darwin ]; then open "$link"
 elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$link" >/dev/null 2>&1
 else echo "vsc: no 'open' or 'xdg-open'; open this link yourself: $link" >&2; exit 1
 fi
+
+i=0
+while [ ! -s "$ack" ]; do
+  i=$((i + 1))
+  if [ $i -ge 40 ]; then
+    echo "vsc: no answer from $scheme in 10 s. Either the editor is asking to allow the link (click Allow), the extension is not installed, or it was just updated and the window needs 'Developer: Restart Extension Host'." >&2
+    exit 2
+  fi
+  sleep 0.25
+done
+cat "$ack"
+case "$(cat "$ack")" in ok*) exit 0 ;; *) exit 1 ;; esac

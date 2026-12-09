@@ -25,3 +25,5 @@ if [ -L "$dest" ] || [ ! -e "$dest" ]; then
 else
   echo "Skipped skill: $dest exists and is not a link. Remove it and run again."
 fi
+echo "To load this version in an open window, run \"Developer: Restart Extension Host\" (Cmd/Ctrl+Shift+P)."
+echo "That also restarts other extensions, including AI agents running in the editor; finish their work first."

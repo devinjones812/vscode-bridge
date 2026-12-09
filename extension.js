@@ -5,25 +5,45 @@ const path = require('path');
 
 // <scheme>://devinjones812.vscode-bridge/<action>?...
 //   /browser?url=http://localhost:5173&column=left|beside
-//   /progress?file=/tmp/run.log&title=Deploy   ends on a last line "DONE" or "FAILED ..."
+//   /progress?file=/tmp/run.log&title=Deploy   status bar item; ends on a last line "DONE" or "FAILED ..."
 //   /tail?file=/tmp/run.log&title=Deploy
-// Any web page can open these links, so: http(s) URLs only, no commands, and only log files.
+//   every action also takes ack=<temp file named vscode-bridge-ack-*>; the result is written there for vsc.
+// Any web page can open these links, so: http(s) URLs only, no commands, only log files, and acks only to vsc's temp files.
 
 const TEMP_DIRS = [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders']
   .map((d) => { try { return fs.realpathSync(d); } catch { return d; } });
 const IDLE_LIMIT_MS = 30 * 60 * 1000;
+let log = { info() {}, error() {} };
 
 /** Real path of an allowed log file, or null: inside a temp folder, or named *.log. */
 function allowedLog(file) {
   if (!file || !path.isAbsolute(file)) return null;
   let real;
   try { real = fs.realpathSync(file); } catch { real = path.resolve(file); }
-  if (real.endsWith('.log') || TEMP_DIRS.some((d) => real.startsWith(d + path.sep))) return real;
+  if (real.endsWith('.log') || inTemp(real)) return real;
   return null;
 }
 
-function reject(msg) {
-  vscode.window.showErrorMessage(`VS Code Bridge: ${msg}`);
+function inTemp(real) {
+  return TEMP_DIRS.some((d) => real.startsWith(d + path.sep));
+}
+
+/** Writes the result for vsc. Only to an existing temp file that vsc created. */
+function ack(q, text) {
+  const file = q.get('ack');
+  if (!file || !path.isAbsolute(file)) return;
+  try {
+    const real = fs.realpathSync(file);
+    if (!inTemp(real) || !path.basename(real).startsWith('vscode-bridge-ack-')) return log.error(`ack refused: ${real} (temp dirs: ${TEMP_DIRS.join(', ')})`);
+    fs.writeFileSync(real, text + '\n');
+  } catch (e) {
+    log.error(`ack ${file}: ${e.message}`);
+  }
+}
+
+function reject(q, msg) {
+  ack(q, `error: ${msg}`);
+  vscode.window.setStatusBarMessage(`$(error) VS Code Bridge: ${msg}`, 15000);
 }
 
 function readTail(file) {
@@ -43,66 +63,87 @@ function readTail(file) {
 
 async function openBrowser(q) {
   const url = q.get('url') || '';
-  if (!/^https?:\/\/[^\s]+$/i.test(url)) return reject(`not an http(s) URL: ${url}`);
+  if (!/^https?:\/\/[^\s]+$/i.test(url)) return reject(q, `not an http(s) URL: ${url}`);
   const viewColumn = q.get('column') === 'left' ? vscode.ViewColumn.One : vscode.ViewColumn.Beside;
   try {
     await vscode.commands.executeCommand('simpleBrowser.api.open', vscode.Uri.parse(url), { viewColumn, preserveFocus: true });
   } catch {
-    await vscode.commands.executeCommand('simpleBrowser.show', url);
+    try {
+      await vscode.commands.executeCommand('simpleBrowser.show', url);
+    } catch (e) {
+      return reject(q, `could not open Simple Browser: ${e.message}`);
+    }
   }
+  ack(q, `ok: opened ${url}`);
 }
 
+/**
+ * A status bar item (bottom left), not a notification: notifications cover the bottom right,
+ * where chat panels such as Claude Code keep their input box. Click it to open the log.
+ */
 function showProgress(q) {
   const file = allowedLog(q.get('file'));
-  if (!file) return reject('progress needs an absolute path to a *.log file or a file in a temp folder');
+  if (!file) return reject(q, 'progress needs an absolute path to a *.log file or a file in a temp folder');
   const title = q.get('title') || 'Running';
   const started = Date.now();
-  vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title, cancellable: true },
-    (progress, token) => new Promise((resolve) => {
-      let shown = 0;
-      const timer = setInterval(() => {
-        if (token.isCancellationRequested) return finish();
-        const t = readTail(file);
-        if (!t) {
-          if (Date.now() - started > IDLE_LIMIT_MS) return finish(() => reject(`${title}: log never appeared`));
-          return progress.report({ message: 'waiting for log…' });
-        }
-        if (/^DONE\b/.test(t.line)) return finish(() => vscode.window.showInformationMessage(`${title}: done`));
-        if (/^FAILED\b/.test(t.line)) return finish(() => reject(`${title}: ${t.line}`));
-        if (Date.now() - t.mtime > IDLE_LIMIT_MS) return finish(() => reject(`${title}: no log output for 30 minutes`));
-        const pct = t.line.match(/(\d{1,3})%/);
-        let increment;
-        if (pct) {
-          const now = Math.min(100, Number(pct[1]));
-          if (now > shown) { increment = now - shown; shown = now; }
-        }
-        progress.report({ message: t.line.slice(0, 140), increment });
-      }, 1000);
-      function finish(after) { clearInterval(timer); resolve(); if (after) after(); }
-    }),
-  );
+  const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000);
+  item.command = { command: 'vscodeBridge.openLog', title: 'Open log', arguments: [file, title] };
+  const set = (icon, text, tooltip) => { item.text = `$(${icon}) ${title}${text ? ': ' + text : ''}`; item.tooltip = tooltip || `${title}: click to open the log`; };
+  set('sync~spin', 'starting');
+  item.show();
+  ack(q, `ok: progress "${title}" follows ${file}`);
+
+  const end = (ok, text) => {
+    clearInterval(timer);
+    set(ok ? 'check' : 'error', text, `${title}: ${text}. Click to open the log.`);
+    if (ok) return setTimeout(() => item.dispose(), 15000);
+    item.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
+    setTimeout(() => item.dispose(), 10 * 60 * 1000);
+  };
+  const timer = setInterval(() => {
+    const t = readTail(file);
+    if (!t) {
+      if (Date.now() - started > IDLE_LIMIT_MS) end(false, 'log never appeared');
+      return;
+    }
+    if (/^DONE\b/.test(t.line)) return end(true, 'done');
+    if (/^FAILED\b/.test(t.line)) return end(false, t.line.slice(0, 80));
+    if (Date.now() - t.mtime > IDLE_LIMIT_MS) return end(false, 'no output for 30 min');
+    const pct = t.line.match(/(\d{1,3})%/);
+    set('sync~spin', pct ? `${Math.min(100, Number(pct[1]))}%` : t.line.slice(0, 50), t.line);
+  }, 1000);
 }
 
-function tail(q) {
-  const file = allowedLog(q.get('file'));
-  if (!file) return reject('tail needs an absolute path to a *.log file or a file in a temp folder');
-  const name = q.get('title') || path.basename(file);
+function openTail(file, name) {
   const existing = vscode.window.terminals.find((t) => t.name === name);
   if (existing) existing.dispose();
   const term = vscode.window.createTerminal({ name, shellPath: 'tail', shellArgs: ['-n', '200', '-F', file] });
   term.show(true);
 }
 
+function tail(q) {
+  const file = allowedLog(q.get('file'));
+  if (!file) return reject(q, 'tail needs an absolute path to a *.log file or a file in a temp folder');
+  const name = q.get('title') || path.basename(file);
+  openTail(file, name);
+  ack(q, `ok: terminal "${name}" follows ${file}`);
+}
+
 exports.activate = (context) => {
+  log = vscode.window.createOutputChannel('VS Code Bridge', { log: true });
+  context.subscriptions.push(log);
+  context.subscriptions.push(vscode.commands.registerCommand('vscodeBridge.openLog', (file, name) => {
+    if (allowedLog(file)) openTail(file, name);
+  }));
   context.subscriptions.push(vscode.window.registerUriHandler({
     handleUri(uri) {
+      log.info(`link: ${uri.toString(true)}`);
       const q = new URLSearchParams(uri.query);
       const action = uri.path.replace(/^\/+|\/+$/g, '');
       if (action === 'browser') return openBrowser(q);
       if (action === 'progress') return showProgress(q);
       if (action === 'tail') return tail(q);
-      reject(`unknown action "${action}"`);
+      reject(q, `unknown action "${action}"`);
     },
   }));
 };
