@@ -21,6 +21,7 @@ vsc tail <log> [title]                       # terminal that follows a log
 ```
 
 - UI work: start the dev server in the background, then `vsc browser --control http://localhost:5173 left`. Without `--control` you can only show the page. The controlled page runs at port + 10000, with its own sign-in.
+- To go to another page, use `vsc eval 'location.href = "/path"'` in the open page. Run `vsc browser` again only to open the first page or change the server; each call replaces the Simple Browser tab.
 - Commands go to the last controlled page (in phone view, to the framed page). Chain them with `&&`: each exits 0 or 1.
 - `eval` takes one expression, or statements with `return`. `bridge.click/type/text/wait` work inside it.
 - After a save, `vsc wait` for the change before you read the page.

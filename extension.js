@@ -79,6 +79,10 @@ async function openBrowser(q) {
     }
   }
   const viewColumn = q.get('column') === 'left' ? vscode.ViewColumn.One : vscode.ViewColumn.Beside;
+  // Simple Browser opens a new tab on every call; keep only one.
+  const old = vscode.window.tabGroups.all.flatMap((g) => g.tabs)
+    .filter((t) => t.input instanceof vscode.TabInputWebview && t.input.viewType.includes('simpleBrowser'));
+  if (old.length) await vscode.window.tabGroups.close(old, true);
   try {
     await vscode.commands.executeCommand('simpleBrowser.api.open', vscode.Uri.parse(url), { viewColumn, preserveFocus: true });
   } catch {
