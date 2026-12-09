@@ -1,12 +1,59 @@
 #!/bin/sh
-# vsc browser <url> [left|beside]   open a page in Simple Browser (waits up to 30 s for the server)
-# vsc progress <logfile> [title]    status bar progress (bottom left); ends when the log's last line is DONE or FAILED ...
-# vsc tail <logfile> [title]        terminal that follows the log
+# vsc browser [--control] <url> [left|beside]   open a page in Simple Browser (waits up to 30 s for the server)
+#                                               --control (localhost only): open it through a proxy so the commands below work
+# vsc eval '<js>'                    run JavaScript in the controlled page, print the result (await works; `bridge` = helpers)
+# vsc click '<selector|text=Words>'  click an element
+# vsc type '<selector|text=Label>' '<text>'   fill an input
+# vsc text ['<selector>']            print the page's visible text
+# vsc wait '<selector|text=Words>' [seconds]  wait for an element (default 10 s)
+# vsc progress <logfile> [title]     status bar progress (bottom left); ends when the log's last line is DONE or FAILED ...
+# vsc tail <logfile> [title]         terminal that follows the log
 # Log files must be *.log or sit in a temp folder. Set VSC_SCHEME=vscode|cursor|vscode-insiders to force an editor.
 # Prints the editor's answer. Exit 0 = done, 1 = refused or failed, 2 = no answer (extension missing or prompt waiting).
 set -eu
 ID=devinjones812.vscode-bridge
-usage() { sed -n '2,7p' "$0" | sed 's/^# //'; exit 1; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# //'; exit 1; }
+[ $# -ge 1 ] || usage
+
+case "$1" in
+  eval|click|type|text|wait)
+    exec python3 - "$@" <<'PY'
+import json, os, sys, urllib.request
+cmd, args = sys.argv[1], sys.argv[2:]
+q = json.dumps
+need = {'eval': 1, 'click': 1, 'type': 2, 'text': 0, 'wait': 1}[cmd]
+if len(args) < need: sys.exit(f"vsc {cmd}: needs {need} argument(s); run vsc with no arguments for help")
+timeout = 15000
+if cmd == 'eval': js = args[0]
+elif cmd == 'click': js = f"bridge.click({q(args[0])})"
+elif cmd == 'type': js = f"bridge.type({q(args[0])}, {q(args[1])})"
+elif cmd == 'text': js = f"bridge.text({q(args[0]) if args else ''})"
+else:
+    ms = int(float(args[1]) * 1000) if len(args) > 1 else 10000
+    timeout = ms + 5000
+    js = f"bridge.wait({q(args[0])}, {ms})"
+try:
+    c = json.load(open(os.path.expanduser('~/.vscode-bridge/control.json')))
+except FileNotFoundError:
+    sys.exit("vsc: no controlled page; open one with: vsc browser --control <url>")
+req = urllib.request.Request(f"http://localhost:{c['port']}/__bridge/run",
+    json.dumps({'js': js, 'timeout': timeout}).encode(),
+    {'x-bridge-token': c['token'], 'content-type': 'application/json'})
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+try:
+    r = json.load(opener.open(req, timeout=timeout / 1000 + 5))
+except OSError as e:
+    sys.exit(f"vsc: the proxy for {c['target']} (port {c['port']}) did not answer: {e}. Open the page again with vsc browser --control.")
+v = r['value']
+out = v if isinstance(v, str) else json.dumps(v, indent=1)
+if r['ok']: print(out)
+else: sys.exit(f"error: {out}")
+PY
+    ;;
+esac
+
+control=
+if [ "$1" = browser ] && [ "${2:-}" = --control ]; then control='&control=1'; shift 2; set -- browser "$@"; fi
 [ $# -ge 2 ] || usage
 
 scheme=${VSC_SCHEME:-}
@@ -29,7 +76,7 @@ case "$1" in
       i=$((i + 1)); [ $i -ge 30 ] && { echo "vsc: $2 did not answer in 30 s; is the server running?" >&2; exit 1; }
       sleep 1
     done
-    q="url=$(enc "$2")&column=${3:-beside}" ;;
+    q="url=$(enc "$2")&column=${3:-beside}$control" ;;
   progress|tail)
     f=$(abs "$2")
     q="file=$(enc "$f")&title=$(enc "${3:-$(basename "$f")}")" ;;

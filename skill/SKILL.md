@@ -9,11 +9,18 @@ The `vscode-bridge` extension handles `vscode://devinjones812.vscode-bridge/...`
 
 ```sh
 vsc browser http://localhost:5173 left     # Simple Browser, left or beside (default). Waits up to 30 s for the server.
+vsc browser --control http://localhost:5173 left   # same, through a proxy so the commands below can drive the page
+vsc eval 'document.title'                  # run JS in the page, print the result
+vsc click 'text=Log In'                    # CSS selector, or text=Words (visible text, or an input's label/placeholder)
+vsc type 'input[type=email]' 'a@b.edu'     # fill an input (React sees it)
+vsc text                                   # the page's visible text; vsc text '<selector>' for one element
+vsc wait 'text=Welcome' 10                 # wait for an element (seconds, default 10)
 vsc progress /tmp/build.log "Build"        # status bar progress, bottom left
 vsc tail /tmp/build.log "Build"            # terminal that follows the log
 ```
 
 - **browser**: start the dev server first (in the background). Only http(s) URLs.
+- **--control**: use it when you must click, type, sign in, or read the page. localhost http pages only. The page opens at the target port + 10000 (5173 → 15173), so its sign-in and storage are separate from the plain port. Hot reload works through it. The commands go to the page opened last with --control, and the Simple Browser tab must stay open. `eval` returns the value of one expression; for several statements, write `return`. `await` works, and `bridge.click/type/text/wait/find` are available in eval. The proxy stops when the editor window closes or reloads: open the page again with --control. There are no screenshots: read the page with `text` or `eval`.
 - **progress**: a status bar item (bottom left, away from chat panels) shows the log's last line or percent; click it to open the log; `NN%` in it moves the bar. Ends when the last line is `DONE` or starts with `FAILED`, or after 30 minutes without output. Run the job like this, then call `vsc progress`:
   `{ cmd && echo DONE || echo "FAILED exit $?"; } > /tmp/build.log 2>&1 &`
 - **tail**: for logs the user wants to read in full.

@@ -2,13 +2,15 @@ const vscode = require('vscode');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const proxy = require('./proxy');
 
 // <scheme>://devinjones812.vscode-bridge/<action>?...
-//   /browser?url=http://localhost:5173&column=left|beside
+//   /browser?url=http://localhost:5173&column=left|beside[&control=1]   control: open through a proxy that vsc can drive
 //   /progress?file=/tmp/run.log&title=Deploy   status bar item; ends on a last line "DONE" or "FAILED ..."
 //   /tail?file=/tmp/run.log&title=Deploy
 //   every action also takes ack=<temp file named vscode-bridge-ack-*>; the result is written there for vsc.
 // Any web page can open these links, so: http(s) URLs only, no commands, only log files, and acks only to vsc's temp files.
+// control=1 proxies only http://localhost pages, and running code in them needs the token in ~/.vscode-bridge/control.json.
 
 const TEMP_DIRS = [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders']
   .map((d) => { try { return fs.realpathSync(d); } catch { return d; } });
@@ -62,8 +64,20 @@ function readTail(file) {
 }
 
 async function openBrowser(q) {
-  const url = q.get('url') || '';
+  let url = q.get('url') || '';
   if (!/^https?:\/\/[^\s]+$/i.test(url)) return reject(q, `not an http(s) URL: ${url}`);
+  let note = '';
+  if (q.get('control') === '1') {
+    try {
+      const target = new URL(url);
+      const port = await proxy.startProxy(target, log);
+      proxy.writeControlFile(port, target);
+      url = `http://localhost:${port}${target.pathname}${target.search}${target.hash}`;
+      note = ` (control on, proxies ${target.origin})`;
+    } catch (e) {
+      return reject(q, `control: ${e.message}`);
+    }
+  }
   const viewColumn = q.get('column') === 'left' ? vscode.ViewColumn.One : vscode.ViewColumn.Beside;
   try {
     await vscode.commands.executeCommand('simpleBrowser.api.open', vscode.Uri.parse(url), { viewColumn, preserveFocus: true });
@@ -74,7 +88,7 @@ async function openBrowser(q) {
       return reject(q, `could not open Simple Browser: ${e.message}`);
     }
   }
-  ack(q, `ok: opened ${url}`);
+  ack(q, `ok: opened ${url}${note}`);
 }
 
 /**
@@ -156,4 +170,4 @@ exports.activate = (context) => {
     },
   }));
 };
-exports.deactivate = () => {};
+exports.deactivate = () => proxy.stopAll();
