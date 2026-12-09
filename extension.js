@@ -93,12 +93,17 @@ function showProgress(q) {
   item.show();
   ack(q, `ok: progress "${title}" follows ${file}`);
 
+  // Status bar items have no close button, so clicking a finished item opens the log and removes it.
   const end = (ok, text) => {
     clearInterval(timer);
-    set(ok ? 'check' : 'error', text, `${title}: ${text}. Click to open the log.`);
-    if (ok) return setTimeout(() => item.dispose(), 15000);
+    const id = `vscodeBridge.finished.${Date.now()}.${Math.random().toString(36).slice(2)}`;
+    const cmd = vscode.commands.registerCommand(id, () => { openTail(file, title); remove(); });
+    const remove = () => { cmd.dispose(); item.dispose(); };
+    item.command = id;
+    set(ok ? 'check' : 'error', text, `${title}: ${text}. Click to open the log and dismiss.`);
+    if (ok) return setTimeout(remove, 15000);
     item.backgroundColor = new vscode.ThemeColor('statusBarItem.errorBackground');
-    setTimeout(() => item.dispose(), 10 * 60 * 1000);
+    setTimeout(remove, 10 * 60 * 1000);
   };
   const timer = setInterval(() => {
     const t = readTail(file);

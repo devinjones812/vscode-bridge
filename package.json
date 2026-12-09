@@ -2,7 +2,7 @@
   "name": "vscode-bridge",
   "displayName": "VS Code Bridge",
   "description": "Lets terminal tools and AI agents open Simple Browser, progress notifications, and log tails through vscode:// links.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "devinjones812",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/devinjones812/vscode-bridge" },

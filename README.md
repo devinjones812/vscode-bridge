@@ -33,7 +33,7 @@ vsc progress /tmp/build.log "Build"
 vsc tail /tmp/build.log "Build"
 ```
 
-- `progress` shows the log's last line, or `NN%`, in the status bar (bottom left), away from chat panels. It ends when the last line is `DONE` or starts with `FAILED`. Click it to open the log.
+- `progress` shows the log's last line, or `NN%`, in the status bar (bottom left), away from chat panels. It ends when the last line is `DONE` or starts with `FAILED`. Click it to open the log; clicking a finished item also dismisses it.
 - Each call prints the editor's answer: `ok: ...` (exit 0), `error: ...` (exit 1), or nothing after 10 s (exit 2: extension missing, or the link is waiting for your approval).
 
 ## Safety
