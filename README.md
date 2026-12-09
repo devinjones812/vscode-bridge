@@ -36,11 +36,12 @@ vsc type 'input[type=email]' 'a@b.edu'
 vsc text
 vsc wait 'text=Welcome' 10
 vsc phone                                # phone-width frame (390 px); vsc phone 360, vsc phone off
+vsc shot                                 # PNG of the page, for agents that can read images
 vsc progress /tmp/build.log "Build"
 vsc tail /tmp/build.log "Build"
 ```
 
-- `--control`: VS Code gives extensions no way into a Simple Browser page, so the extension serves the page through a localhost proxy (target port + 10000) that adds one script. That script takes commands from `vsc` and sends back the result. Only http://localhost pages. Hot reload passes through.
+- `--control`: VS Code gives extensions no way into a Simple Browser page, so the extension serves the page through a localhost proxy (target port + 10000) that adds one script. That script takes commands from `vsc` and sends back the result. Only http://localhost pages. Hot reload passes through. `shot` loads a fresh copy in headless Chrome with the page's storage and cookies, so it needs Chrome or Chromium and Node.js 22+.
 - `progress` shows the log's last line, or `NN%`, in the status bar (bottom left), away from chat panels. It ends when the last line is `DONE` or starts with `FAILED`. Click it to open the log; clicking a finished item also dismisses it.
 - Each call prints the editor's answer: `ok: ...` (exit 0), `error: ...` (exit 1), or nothing after 10 s (exit 2: extension missing, or the link is waiting for your approval).
 

@@ -13,7 +13,17 @@ const PREFIX = '/__bridge/';
 const CONTROL_FILE = path.join(os.homedir(), '.vscode-bridge', 'control.json');
 const CLIENT = fs.readFileSync(path.join(__dirname, 'client.js'));
 const TAG = `<script src="${PREFIX}client.js"></script>`;
-const token = crypto.randomBytes(24).toString('hex');
+const TOKEN_FILE = path.join(os.homedir(), '.vscode-bridge', 'token');
+
+/** One token per user, kept across restarts: vsc sends it, and only this user can read it. */
+function loadToken() {
+  try { return fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch {}
+  fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true, mode: 0o700 });
+  const t = crypto.randomBytes(24).toString('hex');
+  fs.writeFileSync(TOKEN_FILE, t, { mode: 0o600 });
+  return t;
+}
+const token = loadToken();
 const proxies = new Map();
 
 const isLoopback = (u) => ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
@@ -68,6 +78,7 @@ async function startProxy(target, log = { info() {}, error() {} }, exactPort) {
 
   const clients = [];
   const pending = new Map();
+  const states = new Map();
   let seq = 0;
   let self = '';
 
@@ -84,6 +95,23 @@ async function startProxy(target, log = { info() {}, error() {} }, exactPort) {
       log.info(`page connected (${clients.length} open)`);
       req.on('close', () => clients.splice(clients.indexOf(res), 1));
       return;
+    }
+    // Page state (storage, cookies) handed to the headless Chrome that takes a screenshot. Single use, 60 s.
+    if (route === 'state' && req.method === 'POST') {
+      return readBody(req).then((b) => {
+        const id = crypto.randomBytes(16).toString('hex');
+        states.set(id, b);
+        setTimeout(() => states.delete(id), 60000);
+        json(res, 200, { id });
+      });
+    }
+    if (route === 'state') {
+      const id = new URL(req.url, self).searchParams.get('id');
+      const b = states.get(id);
+      states.delete(id);
+      if (!b) return json(res, 404, {});
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return res.end(b);
     }
     if (route === 'result' && req.method === 'POST') {
       return readBody(req).then((b) => {

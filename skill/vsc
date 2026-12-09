@@ -7,22 +7,23 @@
 # vsc text ['<selector>']            print the page's visible text
 # vsc wait '<selector|text=Words>' [seconds]  wait for an element (default 10 s)
 # vsc phone [width|off]              show the controlled page in a phone-width frame (default 390), or go back
+# vsc shot [width] [height]          screenshot of the controlled page (fresh load, signed in); prints the PNG path
 # vsc progress <logfile> [title]     status bar progress (bottom left); ends when the log's last line is DONE or FAILED ...
 # vsc tail <logfile> [title]         terminal that follows the log
 # Log files must be *.log or sit in a temp folder. Set VSC_SCHEME=vscode|cursor|vscode-insiders to force an editor.
 # Prints the editor's answer. Exit 0 = done, 1 = refused or failed, 2 = no answer (extension missing or prompt waiting).
 set -eu
 ID=devinjones812.vscode-bridge
-usage() { sed -n '2,14p' "$0" | sed 's/^# //'; exit 1; }
+usage() { sed -n '2,15p' "$0" | sed 's/^# //'; exit 1; }
 [ $# -ge 1 ] || usage
 
 case "$1" in
-  eval|click|type|text|wait|phone)
-    exec python3 - "$@" <<'PY'
-import json, os, sys, urllib.request
+  eval|click|type|text|wait|phone|shot)
+    VSC_SELF="$0" exec python3 - "$@" <<'PY'
+import json, os, shutil, subprocess, sys, tempfile, time, urllib.request
 cmd, args = sys.argv[1], sys.argv[2:]
 q = json.dumps
-need = {'eval': 1, 'click': 1, 'type': 2, 'text': 0, 'wait': 1, 'phone': 0}[cmd]
+need = {'eval': 1, 'click': 1, 'type': 2, 'text': 0, 'wait': 1, 'phone': 0, 'shot': 0}[cmd]
 if len(args) < need: sys.exit(f"vsc {cmd}: needs {need} argument(s); run vsc with no arguments for help")
 timeout = 15000
 if cmd == 'eval': js = args[0]
@@ -33,6 +34,9 @@ elif cmd == 'phone':
     arg = args[0] if args else '390'
     if arg != 'off' and not arg.isdigit(): sys.exit("vsc phone: give a width in pixels, or off")
     js = f"bridge.phone({q(arg)})"
+elif cmd == 'shot':
+    if not all(a.isdigit() for a in args): sys.exit("vsc shot: width and height are pixels")
+    js = "bridge.snapshot()"
 else:
     ms = int(float(args[1]) * 1000) if len(args) > 1 else 10000
     timeout = ms + 5000
@@ -50,9 +54,23 @@ try:
 except OSError as e:
     sys.exit(f"vsc: the proxy for {c['target']} (port {c['port']}) did not answer: {e}. Open the page again with vsc browser --control.")
 v = r['value']
-out = v if isinstance(v, str) else json.dumps(v, indent=1)
-if r['ok']: print(out)
-else: sys.exit(f"error: {out}")
+if not r['ok']: sys.exit(f"error: {v if isinstance(v, str) else json.dumps(v)}")
+if cmd != 'shot':
+    print(v if isinstance(v, str) else json.dumps(v, indent=1))
+    sys.exit(0)
+
+# Headless Chrome loads the same page with the same storage, at the panel's size unless given.
+chrome = next((p for p in ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium', shutil.which('google-chrome') or '',
+    shutil.which('chromium') or '', shutil.which('chromium-browser') or ''] if p and os.path.exists(p)), None)
+if not chrome: sys.exit("vsc shot: needs Google Chrome or Chromium")
+w = args[0] if args else v['width']
+h = args[1] if len(args) > 1 else v['height']
+out = os.path.join(tempfile.gettempdir(), f"vscode-bridge-shot-{int(time.time())}.png")
+shot_js = os.path.join(os.path.dirname(os.path.realpath(sys.argv[0] if sys.argv[0] != '-' else os.environ['VSC_SELF'])), 'shot.js')
+if subprocess.run(['node', shot_js, chrome, v['url'], str(w), str(h), out]).returncode != 0: sys.exit(1)
+if not os.path.exists(out): sys.exit("vsc shot: Chrome made no screenshot")
+print(out)
 PY
     ;;
 esac
