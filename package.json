@@ -1,13 +1,14 @@
 {
   "name": "vscode-bridge",
   "displayName": "VS Code Bridge",
-  "description": "Lets terminal tools and AI agents open (and optionally drive) Simple Browser, progress notifications, and log tails through vscode:// links.",
-  "version": "0.5.2",
+  "description": "Lets terminal tools and AI agents open (and optionally drive) Simple Browser, progress notifications, and log tails through a local server (vscode:// links as fallback).",
+  "version": "0.6.0",
   "publisher": "devinjones812",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/devinjones812/vscode-bridge" },
   "engines": { "vscode": "^1.90.0" },
   "main": "./extension.js",
+  "capabilities": { "untrustedWorkspaces": { "supported": true } },
   "activationEvents": ["onUri", "onStartupFinished"],
   "contributes": {
     "commands": [{ "command": "vscodeBridge.openLog", "title": "VS Code Bridge: Open log" }]

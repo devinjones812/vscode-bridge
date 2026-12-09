@@ -9,6 +9,8 @@ const proxy = require('./proxy');
 //   /progress?file=/tmp/run.log&title=Deploy   status bar item; ends on a last line "DONE" or "FAILED ..."
 //   /tail?file=/tmp/run.log&title=Deploy
 //   every action also takes ack=<temp file named vscode-bridge-ack-*>; the result is written there for vsc.
+// vsc first tries the window's local server (POST /run, see serve()): links make VS Code take the focus,
+// and a new editor asks to allow them. The links stay as the fallback.
 // Any web page can open these links, so: http(s) URLs only, no commands, only log files, and acks only to vsc's temp files.
 // control=1 proxies only http://localhost pages, and running code in them needs the token in ~/.vscode-bridge/control.json.
 
@@ -44,7 +46,7 @@ function ack(q, text) {
 }
 
 function reject(q, msg) {
-  ack(q, `error: ${msg}`);
+  q.reply(`error: ${msg}`);
   vscode.window.setStatusBarMessage(`$(error) VS Code Bridge: ${msg}`, 15000);
 }
 
@@ -92,7 +94,7 @@ async function openBrowser(q) {
       return reject(q, `could not open Simple Browser: ${e.message}`);
     }
   }
-  ack(q, `ok: opened ${url}${note}`);
+  q.reply(`ok: opened ${url}${note}`);
 }
 
 /**
@@ -109,7 +111,7 @@ function showProgress(q) {
   const set = (icon, text, tooltip) => { item.text = `$(${icon}) ${title}${text ? ': ' + text : ''}`; item.tooltip = tooltip || `${title}: click to open the log`; };
   set('sync~spin', 'starting');
   item.show();
-  ack(q, `ok: progress "${title}" follows ${file}`);
+  q.reply(`ok: progress "${title}" follows ${file}`);
 
   // Status bar items have no close button, so clicking a finished item opens the log and removes it.
   const end = (ok, text) => {
@@ -153,7 +155,55 @@ function tail(q) {
   if (!file) return reject(q, 'tail needs an absolute path to a *.log file or a file in a temp folder');
   const name = q.get('title') || path.basename(file);
   openTail(file, name);
-  ack(q, `ok: terminal "${name}" follows ${file}`);
+  q.reply(`ok: terminal "${name}" follows ${file}`);
+}
+
+function run(action, q) {
+  if (action === 'browser') return openBrowser(q);
+  if (action === 'progress') return showProgress(q);
+  if (action === 'tail') return tail(q);
+  reject(q, `unknown action "${action}"`);
+}
+
+/**
+ * Local server for vsc. Each window writes ~/.vscode-bridge/windows/<pid>.json with its port, token
+ * (file is 0600), folders and when it last had focus; vsc picks the window for its folder.
+ */
+function serve(context) {
+  const dir = path.join(os.homedir(), '.vscode-bridge', 'windows');
+  const file = path.join(dir, `${process.pid}.json`);
+  const token = require('crypto').randomBytes(24).toString('hex');
+  let port = 0;
+  let lastFocused = vscode.window.state.focused ? Date.now() : 0;
+  const write = () => {
+    if (!port) return;
+    const folders = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ pid: process.pid, port, token, scheme: vscode.env.uriScheme, folders, lastFocused }), { mode: 0o600 });
+    } catch (e) { log.error(`window file: ${e.message}`); }
+  };
+  const server = require('http').createServer((req, res) => {
+    const send = (code, text) => { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(text + '\n'); };
+    if (req.method !== 'POST' || req.url !== '/run' || req.headers.origin || req.headers['x-bridge-token'] !== token) return send(403, 'error: refused');
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 65536) req.destroy(); });
+    req.on('end', () => {
+      let msg;
+      try { msg = JSON.parse(body); } catch { return send(400, 'error: bad JSON'); }
+      log.info(`run: ${body}`);
+      const q = new URLSearchParams(msg.params || {});
+      let done = false;
+      q.reply = (text) => { if (!done) { done = true; send(200, text); } };
+      Promise.resolve(run(String(msg.action), q)).catch((e) => q.reply(`error: ${e.message}`));
+    });
+  });
+  server.listen(0, '127.0.0.1', () => { port = server.address().port; write(); });
+  context.subscriptions.push(
+    vscode.window.onDidChangeWindowState((s) => { if (s.focused) { lastFocused = Date.now(); write(); } }),
+    vscode.workspace.onDidChangeWorkspaceFolders(write),
+    { dispose() { server.close(); try { fs.unlinkSync(file); } catch {} } },
+  );
 }
 
 exports.activate = (context) => {
@@ -167,12 +217,10 @@ exports.activate = (context) => {
     handleUri(uri) {
       log.info(`link: ${uri.toString(true)}`);
       const q = new URLSearchParams(uri.query);
-      const action = uri.path.replace(/^\/+|\/+$/g, '');
-      if (action === 'browser') return openBrowser(q);
-      if (action === 'progress') return showProgress(q);
-      if (action === 'tail') return tail(q);
-      reject(q, `unknown action "${action}"`);
+      q.reply = (text) => ack(q, text);
+      run(uri.path.replace(/^\/+|\/+$/g, ''), q);
     },
   }));
+  serve(context);
 };
 exports.deactivate = () => proxy.stopAll();
