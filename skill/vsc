@@ -112,7 +112,7 @@ case "$1" in
   *) usage ;;
 esac
 
-# Opening a terminal or Simple Browser brings the editor to the front; put the user's app back after.
+# A link, or the first page Simple Browser loads in a window, brings the editor to the front; put the user's app back.
 front() { lsappinfo info -only bundleid "$(lsappinfo front)" 2>/dev/null | sed 's/.*="//; s/"$//'; }
 prev=
 [ "$(uname)" = Darwin ] && prev=$(front)
@@ -155,7 +155,7 @@ sys.exit(3)
 PY
 r=$?
 set -e
-[ $r = 3 ] || { restore; exit $r; }
+[ $r = 3 ] || { [ "$1" = browser ] && restore; exit $r; }
 
 tmp=${TMPDIR:-/tmp}
 ack=$(mktemp "${tmp%/}/vscode-bridge-ack-XXXXXX")
