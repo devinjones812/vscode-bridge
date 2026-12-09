@@ -12,7 +12,13 @@ UI work in VS Code needs a `localhost` preview beside the code, and long command
 
 This extension adds a `vscode://` link handler that opens them directly, and `skill/vsc` calls it.
 
-## Install
+## Install with an AI agent
+
+Paste this into Claude Code, Codex, Cursor, or another coding agent:
+
+> Install VS Code Bridge from https://github.com/devinjones812/vscode-bridge: clone it to `~/vscode-bridge`, run `./install.sh`, then open http://example.com in VS Code with `~/.claude/skills/vscode-bridge/vsc browser http://example.com` to check it works.
+
+## Install by hand
 
 Needs Node.js and the `code` or `cursor` command.
 
