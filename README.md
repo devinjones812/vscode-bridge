@@ -1,0 +1,49 @@
+# VS Code Bridge
+
+Lets terminal tools and AI coding agents (Claude Code, Codex, and others) open things inside VS Code or Cursor:
+
+- a page (for example your `localhost` dev server) in Simple Browser,
+- a progress notification that follows a log file,
+- a terminal that follows a log file.
+
+## Why
+
+UI work in VS Code needs a `localhost` preview beside the code, and long commands need a visible progress bar. An agent in the terminal could not open either: VS Code has no command-line way to open Simple Browser, and we found no extension that does it. The only workaround was faking keystrokes, which can type into the wrong window.
+
+This extension adds a `vscode://` link handler that opens them directly, and `skill/vsc` calls it.
+
+## Install
+
+Needs Node.js and the `code` or `cursor` command.
+
+```sh
+git clone https://github.com/devinjones812/vscode-bridge.git
+cd vscode-bridge
+./install.sh
+```
+
+This installs the extension into each editor it finds and links `skill/` into `~/.claude/skills/vscode-bridge`, so Claude Code uses it when you ask to "open localhost in VS Code".
+
+## Use
+
+```sh
+~/.claude/skills/vscode-bridge/vsc browser http://localhost:5173 left
+~/.claude/skills/vscode-bridge/vsc progress /tmp/build.log "Build"
+~/.claude/skills/vscode-bridge/vsc tail /tmp/build.log "Build"
+```
+
+`progress` shows the log's last line. A `NN%` in that line moves the bar. It ends when the last line is `DONE` or starts with `FAILED`.
+
+The first time, the editor asks whether to let the extension open the link. Allow it.
+
+## Safety
+
+Any web page can open a `vscode://` link, so the extension accepts only http(s) URLs, runs no commands, and reads only files that end in `.log` or sit in a temp folder.
+
+## Platforms
+
+macOS and Linux. Set `VSC_SCHEME=vscode|cursor|vscode-insiders` if the editor is detected wrong.
+
+## License
+
+MIT

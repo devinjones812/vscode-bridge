@@ -1,0 +1,42 @@
+#!/bin/sh
+# vsc browser <url> [left|beside]   open a page in Simple Browser (waits up to 30 s for the server)
+# vsc progress <logfile> [title]    progress notification; ends when the log's last line is DONE or FAILED ...
+# vsc tail <logfile> [title]        terminal that follows the log
+# Log files must be *.log or sit in a temp folder. Set VSC_SCHEME=vscode|cursor|vscode-insiders to force an editor.
+set -eu
+ID=devinjones812.vscode-bridge
+usage() { sed -n '2,6p' "$0" | sed 's/^# //'; exit 1; }
+[ $# -ge 2 ] || usage
+
+scheme=${VSC_SCHEME:-}
+if [ -z "$scheme" ]; then
+  case "${__CFBundleIdentifier:-}${CURSOR_TRACE_ID:+cursor}" in
+    *todesktop*|*cursor*) scheme=cursor ;;
+    *VSCodeInsiders*) scheme=vscode-insiders ;;
+    *) case "${TERM_PROGRAM_VERSION:-}" in *insider*) scheme=vscode-insiders ;; *) scheme=vscode ;; esac ;;
+  esac
+fi
+
+enc() { python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$1"; }
+abs() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
+
+case "$1" in
+  browser)
+    case "$2" in http://*|https://*) ;; *) echo "vsc: URL must start with http:// or https://" >&2; exit 1 ;; esac
+    i=0
+    until curl -s -o /dev/null -m 2 "$2"; do
+      i=$((i + 1)); [ $i -ge 30 ] && { echo "vsc: $2 did not answer in 30 s; is the server running?" >&2; exit 1; }
+      sleep 1
+    done
+    q="url=$(enc "$2")&column=${3:-beside}" ;;
+  progress|tail)
+    f=$(abs "$2")
+    q="file=$(enc "$f")&title=$(enc "${3:-$(basename "$f")}")" ;;
+  *) usage ;;
+esac
+
+link="$scheme://$ID/$1?$q"
+if command -v open >/dev/null 2>&1 && [ "$(uname)" = Darwin ]; then open "$link"
+elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$link" >/dev/null 2>&1
+else echo "vsc: no 'open' or 'xdg-open'; open this link yourself: $link" >&2; exit 1
+fi
