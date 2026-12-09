@@ -35,6 +35,7 @@ vsc click 'text=Log In'                  # CSS selector or text=Words
 vsc type 'input[type=email]' 'a@b.edu'
 vsc text
 vsc wait 'text=Welcome' 10
+vsc phone                                # phone-width frame (390 px); vsc phone 360, vsc phone off
 vsc progress /tmp/build.log "Build"
 vsc tail /tmp/build.log "Build"
 ```

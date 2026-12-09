@@ -51,6 +51,26 @@
     text(sel) {
       return (sel ? must(sel) : document.body).innerText;
     },
+    /** Shows the page in a phone-width frame inside the top page, or 'off' to go back. Never nests frames. */
+    phone(width) {
+      let top = window;
+      while (top.parent !== top) { try { top.parent.document; top = top.parent; } catch { break; } }
+      const frame = top.document.querySelector('iframe[data-vscode-bridge-phone]');
+      if (width === 'off') {
+        if (!frame) return 'not in phone view';
+        top.location.replace(frame.contentWindow.location.href);
+        return 'phone view off';
+      }
+      if (frame) { frame.style.width = `${width}px`; return `phone view ${width}px`; }
+      // The outer page keeps its script after document.write; it stops taking commands so they go to the frame.
+      if (top.__vscodeBridge) top.__vscodeBridge.detach();
+      const url = top.location.href;
+      const d = top.document;
+      d.open();
+      d.write(`<body style="margin:0;background:#222;display:flex;justify-content:center;padding:16px"><iframe data-vscode-bridge-phone src="${url}" style="width:${width}px;height:calc(100vh - 32px);max-height:900px;border:0;border-radius:24px;background:#fff"></iframe></body>`);
+      d.close();
+      return `phone view ${width}px`;
+    },
     async wait(sel, ms = 10000) {
       const end = Date.now() + ms;
       while (Date.now() < end) {
@@ -70,7 +90,7 @@
 
   const reply = (id, ok, value) => fetch('/__bridge/result', { method: 'POST', body: JSON.stringify({ id, ok, value }) });
 
-  new EventSource('/__bridge/events').onmessage = async (e) => {
+  const onCommand = async (e) => {
     const { id, js } = JSON.parse(e.data);
     try {
       let fn;
@@ -80,4 +100,16 @@
       reply(id, false, String((err && err.message) || err));
     }
   };
+
+  // The proxy stops when the editor restarts; keep trying so the page reconnects when it is back.
+  let es;
+  let detached = false;
+  const connect = () => {
+    if (detached) return;
+    es = new EventSource('/__bridge/events');
+    es.onmessage = onCommand;
+    es.onerror = () => { if (es.readyState === EventSource.CLOSED) setTimeout(connect, 2000); };
+  };
+  bridge.detach = () => { detached = true; es.close(); };
+  connect();
 })();

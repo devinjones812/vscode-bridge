@@ -155,6 +155,7 @@ function tail(q) {
 exports.activate = (context) => {
   log = vscode.window.createOutputChannel('VS Code Bridge', { log: true });
   context.subscriptions.push(log);
+  proxy.restoreLast(log);
   context.subscriptions.push(vscode.commands.registerCommand('vscodeBridge.openLog', (file, name) => {
     if (allowedLog(file)) openTail(file, name);
   }));

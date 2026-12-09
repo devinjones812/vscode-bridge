@@ -32,15 +32,36 @@ function json(res, status, value) {
   res.end(JSON.stringify(value));
 }
 
-function listen(server, port) {
+function listenOn(server, port, host) {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, 'localhost', () => { server.off('error', reject); resolve(server.address().port); });
+    server.listen(port, host, () => { server.off('error', reject); resolve(server.address().port); });
   });
 }
 
-/** Starts (or reuses) the proxy for target's origin and returns its port. Target must be http on loopback. */
-async function startProxy(target, log = { info() {}, error() {} }) {
+/**
+ * localhost is both 127.0.0.1 and ::1, and a port can be free on one and taken on the other.
+ * Listen on both, so a port another proxy holds counts as taken. Machines without IPv6 use IPv4 only.
+ */
+async function listen(make, port) {
+  const v4 = make();
+  const p = await listenOn(v4, port, '127.0.0.1');
+  const v6 = make();
+  try {
+    await listenOn(v6, p, '::1');
+    return { port: p, servers: [v4, v6] };
+  } catch (e) {
+    if (e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT') return { port: p, servers: [v4] };
+    v4.close();
+    throw e;
+  }
+}
+
+/**
+ * Starts (or reuses) the proxy for target's origin and returns its port. Target must be http on loopback.
+ * exactPort: use only that port (to bring back a proxy after a restart); throws if it is taken.
+ */
+async function startProxy(target, log = { info() {}, error() {} }, exactPort) {
   if (target.protocol !== 'http:' || !isLoopback(target)) throw new Error('control works only for http://localhost pages');
   const origin = target.origin;
   if (proxies.has(origin)) return proxies.get(origin).port;
@@ -122,10 +143,8 @@ async function startProxy(target, log = { info() {}, error() {} }) {
     req.pipe(up);
   }
 
-  const server = http.createServer((req, res) => (req.url.startsWith(PREFIX) ? control(req, res) : forward(req, res)));
-
   // WebSockets (Vite hot reload) pass through as raw bytes.
-  server.on('upgrade', (req, socket, head) => {
+  function upgrade(req, socket, head) {
     const up = net.connect(Number(target.port) || 80, target.hostname, () => {
       const headers = { ...req.headers, host: target.host };
       if (headers.origin === self) headers.origin = origin;
@@ -138,13 +157,18 @@ async function startProxy(target, log = { info() {}, error() {} }) {
     });
     up.on('error', () => socket.destroy());
     socket.on('error', () => up.destroy());
-  });
+  }
+
+  const make = () => http.createServer((req, res) => (req.url.startsWith(PREFIX) ? control(req, res) : forward(req, res)))
+    .on('upgrade', upgrade);
 
   const wanted = Number(target.port || 80) + 10000;
-  let port;
-  try { port = await listen(server, wanted <= 65535 ? wanted : 0); } catch { port = await listen(server, 0); }
+  let bound;
+  if (exactPort) bound = await listen(make, exactPort);
+  else try { bound = await listen(make, wanted <= 65535 ? wanted : 0); } catch { bound = await listen(make, 0); }
+  const { port, servers } = bound;
   self = `http://localhost:${port}`;
-  proxies.set(origin, { port, server });
+  proxies.set(origin, { port, servers });
   log.info(`proxy ${self} -> ${origin}`);
   return port;
 }
@@ -156,9 +180,22 @@ function writeControlFile(port, target) {
   fs.chmodSync(CONTROL_FILE, 0o600);
 }
 
+/** After an editor restart: start the last proxy again on its port, so open pages reconnect without a reload. */
+async function restoreLast(log) {
+  let saved;
+  try { saved = JSON.parse(fs.readFileSync(CONTROL_FILE, 'utf8')); } catch { return; }
+  const target = new URL(saved.target);
+  try {
+    const port = await startProxy(target, log, saved.port);
+    writeControlFile(port, target);
+  } catch (e) {
+    log.info(`not restoring proxy on ${saved.port}: ${e.message} (another window may have it)`);
+  }
+}
+
 function stopAll() {
-  for (const { server } of proxies.values()) server.close();
+  for (const { servers } of proxies.values()) servers.forEach((s) => s.close());
   proxies.clear();
 }
 
-module.exports = { startProxy, writeControlFile, stopAll };
+module.exports = { startProxy, writeControlFile, restoreLast, stopAll };
