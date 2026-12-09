@@ -23,7 +23,7 @@ git clone https://github.com/devinjones812/vscode-bridge.git
 cd vscode-bridge && ./install.sh
 ```
 
-This installs the extension into each editor it finds and links `skill/` into `~/.claude/skills/vscode-bridge`. After an update, run "Developer: Restart Extension Host" in open windows (this also restarts agents running in the editor). The first time, allow the editor to open the link.
+This installs the extension into each editor it finds and links `skill/` into `~/.claude/skills/vscode-bridge`. After an update, run "Developer: Reload Window" in open windows (this also restarts agents running in the editor). The first time, allow the editor to open the link.
 
 ## Use
 

@@ -84,7 +84,7 @@
       const url = top.location.href;
       const d = top.document;
       d.open();
-      d.write(`<body style="margin:0;background:#222;display:flex;justify-content:center;padding:16px"><iframe data-vscode-bridge-phone src="${url}" style="width:${width}px;height:calc(100vh - 32px);max-height:900px;border:0;border-radius:24px;background:#fff"></iframe></body>`);
+      d.write(`<body style="margin:0;background:#222;display:flex;justify-content:center;padding:16px"><iframe data-vscode-bridge-phone src="${url}" style="flex:none;width:${width}px;height:calc(100vh - 32px);max-height:900px;border:0;border-radius:24px;background:#fff"></iframe></body>`);
       d.close();
       return `phone view ${width}px`;
     },
