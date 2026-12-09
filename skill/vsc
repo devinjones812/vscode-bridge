@@ -14,7 +14,7 @@
 # Prints the editor's answer. Exit 0 = done, 1 = refused or failed, 2 = no answer (extension missing or prompt waiting).
 set -eu
 ID=devinjones812.vscode-bridge
-usage() { sed -n '2,15p' "$0" | sed 's/^# //'; exit 1; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# //'; exit 1; }
 [ $# -ge 1 ] || usage
 
 case "$1" in
