@@ -4,7 +4,7 @@
 # vsc eval '<js>'                    run JavaScript in the controlled page, print the result (await works; `bridge` = helpers)
 # vsc click '<selector|text=Words>'  click an element
 # vsc type '<selector|text=Label>' '<text>'   fill an input
-# vsc text ['<selector>']            print the page's visible text
+# vsc text ['<selector>'] [--all]    print the page's visible text (first 3000 characters unless --all)
 # vsc wait '<selector|text=Words>' [seconds]  wait for an element (default 10 s)
 # vsc phone [width|off]              show the controlled page in a phone-width frame (default 390), or go back
 # vsc shot [width] [height]          screenshot of the controlled page (fresh load, signed in); prints the PNG path
@@ -22,6 +22,8 @@ case "$1" in
     VSC_SELF="$0" exec python3 - "$@" <<'PY'
 import json, os, shutil, subprocess, sys, tempfile, time, urllib.request
 cmd, args = sys.argv[1], sys.argv[2:]
+show_all = '--all' in args
+args = [a for a in args if a != '--all']
 q = json.dumps
 need = {'eval': 1, 'click': 1, 'type': 2, 'text': 0, 'wait': 1, 'phone': 0, 'shot': 0}[cmd]
 if len(args) < need: sys.exit(f"vsc {cmd}: needs {need} argument(s); run vsc with no arguments for help")
@@ -55,6 +57,10 @@ except OSError as e:
     sys.exit(f"vsc: the proxy for {c['target']} (port {c['port']}) did not answer: {e}. Open the page again with vsc browser --control.")
 v = r['value']
 if not r['ok']: sys.exit(f"error: {v if isinstance(v, str) else json.dumps(v)}")
+if cmd == 'text' and not show_all and len(v) > 3000:
+    print(v[:3000])
+    print(f"[... {len(v) - 3000} more characters. Use vsc text '<selector>' for one part, or vsc text --all]")
+    sys.exit(0)
 if cmd != 'shot':
     print(v if isinstance(v, str) else json.dumps(v, indent=1))
     sys.exit(0)
