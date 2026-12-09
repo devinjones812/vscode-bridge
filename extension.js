@@ -97,7 +97,11 @@ function showProgress(q) {
   const end = (ok, text) => {
     clearInterval(timer);
     const id = `vscodeBridge.finished.${Date.now()}.${Math.random().toString(36).slice(2)}`;
-    const cmd = vscode.commands.registerCommand(id, () => { openTail(file, title); remove(); });
+    const cmd = vscode.commands.registerCommand(id, () => {
+      log.info(`dismissed: ${title}`);
+      remove();
+      try { openTail(file, title); } catch (e) { log.error(`open log ${file}: ${e.message}`); }
+    });
     const remove = () => { cmd.dispose(); item.dispose(); };
     item.command = id;
     set(ok ? 'check' : 'error', text, `${title}: ${text}. Click to open the log and dismiss.`);
